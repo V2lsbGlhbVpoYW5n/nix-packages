@@ -36,7 +36,7 @@ buildNpmPackage (finalAttrs: {
       ;
     inherit pnpm;
     fetcherVersion = 4;
-    hash = "sha256-BCwIVskfvsdcWSd/El2QaGtdHz2QdTbzqeZMA2oGkM4=";
+    hash = "sha256-FGIOa/JqAxG/id5LIxmFm/REk6bbNUqMRT0n2XKIHm4=";
   };
 
   nativeBuildInputs = [ pnpm ];
