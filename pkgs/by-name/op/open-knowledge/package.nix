@@ -13,15 +13,15 @@
 
 buildNpmPackage (finalAttrs: {
   pname = "open-knowledge";
-  version = "0.86.16";
+  version = "0.89.21";
 
   src = fetchurl {
     url = "https://registry.npmjs.org/@inkeep/open-knowledge/-/open-knowledge-${finalAttrs.version}.tgz";
-    hash = "sha256-PzXLuzeN3RjIOYX2fayhKQ/glTXoLuYz4tM0XnyK9CE=";
+    hash = "sha256-9mcDZG+5R7dAWwupGc3ZESR9SKEJRqwSsKYH+FRKqsI=";
   };
 
   nodejs = nodejs_24;
-  npmDepsHash = "sha256-05sMw+Y/FIExxjiA6hj3XGVYwXtUdVxoDwq7RcAy6mw=";
+  npmDepsHash = "sha256-MTiEKSdJ+2gn+/r52hr8qQK8Wg2F840fz66cgpm4DEs=";
   npmFlags = [ "--ignore-scripts" ];
   dontNpmBuild = true;
 

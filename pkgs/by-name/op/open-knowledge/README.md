@@ -19,7 +19,7 @@ deployment target tested for Sirius.
 
 ## Dependency override
 
-The 0.86.16 release requests `simple-git ^3.36.0`, which is affected by the
+The 0.89.21 release requests `simple-git ^3.36.0`, which is affected by the
 unsafe Git configuration/argument handling advisories
 [GHSA-x6jw-m9v5-85vh](https://github.com/advisories/GHSA-x6jw-m9v5-85vh) and
 [GHSA-858h-whjf-mvg5](https://github.com/advisories/GHSA-858h-whjf-mvg5).
