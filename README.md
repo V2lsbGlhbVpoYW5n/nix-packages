@@ -35,3 +35,8 @@ Update the version and SHA-256 together in `pkgs/by-name/om/omp-bin/package.nix`
 ## niri-screenshare
 
 Build the [niri ScreenCast backend](https://github.com/pantarune/niri-screenshare) with its GTK picker deferred to the portal Start request for Tencent Meeting compatibility.
+
+## Clash Nyanpasu
+
+`nix build .#clash-nyanpasu` wraps the [official Clash Nyanpasu AppImage](https://github.com/libnyanpasu/clash-nyanpasu/releases)
+for x86-64 Linux and installs its desktop entry and icons.
