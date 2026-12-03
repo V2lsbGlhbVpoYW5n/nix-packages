@@ -1,57 +1,39 @@
 {
   lib,
   buildNpmPackage,
-  fetchFromGitHub,
-  fetchPnpmDeps,
-
-  # nativeBuildInputs
-  pnpm_11,
-  pnpmConfigHook,
+  fetchurl,
+  nodejs_24,
 }:
-let
-  pnpm = pnpm_11;
-in
+
 buildNpmPackage (finalAttrs: {
   pname = "gotgenes-pi-permission-system";
-  version = "32.1.0";
+  version = "46.1.1";
 
-  __structuredAttrs = true;
-
-  src = fetchFromGitHub {
-    owner = "gotgenes";
-    repo = "pi-packages";
-    tag = "pi-permission-system-v${finalAttrs.version}";
-    hash = "sha256-QkxbYHY/EaRRYB/8Eqoq/jqtNjBVDHilWYgXwd8nz8o=";
+  src = fetchurl {
+    url = "https://registry.npmjs.org/@gotgenes/pi-permission-system/-/pi-permission-system-${finalAttrs.version}.tgz";
+    hash = "sha256-NZOf97I2T2Ynoi7tEcZrLLyVIR7Z5alLr0JZUcdeEZI=";
   };
 
-  pnpmWorkspaces = [ "@gotgenes/pi-permission-system" ];
-
-  npmDeps = null;
-  pnpmDeps = fetchPnpmDeps {
-    inherit (finalAttrs)
-      pname
-      version
-      src
-      pnpmWorkspaces
-      ;
-    inherit pnpm;
-    fetcherVersion = 4;
-    hash = "sha256-FGIOa/JqAxG/id5LIxmFm/REk6bbNUqMRT0n2XKIHm4=";
-  };
-
-  nativeBuildInputs = [ pnpm ];
-  npmConfigHook = pnpmConfigHook;
-
+  nodejs = nodejs_24;
+  npmDepsHash = "sha256-q2vdfUCzWLM4Gp20os+/GmDOtLEla+f0fwvyo9u9E/w=";
+  # The Pi host supplies the peer dependencies and loads the extension source.
+  npmFlags = [
+    "--ignore-scripts"
+    "--legacy-peer-deps"
+    "--omit=dev"
+  ];
   dontNpmBuild = true;
 
-  preInstall = ''
-    pnpm config set --location=project inject-workspace-packages true
+  postPatch = ''
+    ${lib.getExe nodejs_24} -e 'const fs = require("node:fs"); const p = require("./package.json"); delete p.devDependencies; fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");'
+    cp ${./package-lock.json} package-lock.json
   '';
 
   installPhase = ''
     runHook preInstall
 
-    pnpm --filter=@gotgenes/pi-permission-system --prod deploy $out
+    mkdir -p "$out"
+    cp -r package.json src config schemas dist docs README.md CHANGELOG.md LICENSE node_modules "$out/"
 
     runHook postInstall
   '';
