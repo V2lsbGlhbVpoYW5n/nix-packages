@@ -1,0 +1,231 @@
+diff --git a/src/screencast/mod.rs b/src/screencast/mod.rs
+index ec47b91..43c3844 100644
+--- a/src/screencast/mod.rs
++++ b/src/screencast/mod.rs
+@@ -48,6 +48,8 @@ struct CaptureSession {
+     niri_session_path: Option<String>,
+     niri_stream_path: Option<String>,
+     cursor_mode: u32,
++    #[cfg(feature = "picker")]
++    picker_types: Option<u32>,
+     target: Option<CaptureTarget>,
+     node_id: u32,
+ }
+@@ -123,6 +125,76 @@ pub async fn register(conn: &Connection) -> zbus::Result<()> {
+ }
+ 
+ impl ScreenCastInterface {
++    #[cfg(feature = "picker")]
++    async fn pick_target(
++        &self,
++        requested_types: u32,
++        session_handle: &ObjectPath<'_>,
++        request: &Request,
++        session_closed: &mut watch::Receiver<bool>,
++    ) -> fdo::Result<Option<CaptureTarget>> {
++        let outputs = if requested_types & 1 != 0 {
++            match niri_ipc::list_outputs() {
++                Ok(outputs) => outputs,
++                Err(e) => {
++                    tracing::error!("list_outputs failed: {e}");
++                    Vec::new()
++                }
++            }
++        } else {
++            Vec::new()
++        };
++        let windows = if requested_types & 2 != 0 {
++            match niri_ipc::list_windows() {
++                Ok(windows) => windows,
++                Err(e) => {
++                    tracing::error!("list_windows failed: {e}");
++                    Vec::new()
++                }
++            }
++        } else {
++            Vec::new()
++        };
++
++        if outputs.is_empty() && windows.is_empty() {
++            tracing::warn!("SelectSources: no requested capture targets available");
++            return Ok(None);
++        }
++
++        tracing::info!(
++            "picker targets: {} display(s), {} window(s)",
++            outputs.len(),
++            windows.len()
++        );
++
++        let session_id = session_handle.to_string();
++        let child_slot = self.picker.begin(&session_id);
++        let slot_for_task = child_slot.clone();
++        let mut picker_task = tokio::task::spawn_blocking(move || {
++            pick::show_picker_cancellable(&outputs, &windows, slot_for_task)
++        });
++        let joined = tokio::select! {
++            biased;
++            _ = request.cancelled() => {
++                pick::kill_slotted_picker(&child_slot);
++                picker_task.await
++            }
++            _ = wait_for_session_close(session_closed) => {
++                pick::kill_slotted_picker(&child_slot);
++                picker_task.await
++            }
++            result = &mut picker_task => result,
++        };
++        self.picker.finish(&session_id, &child_slot);
++
++        let choice = joined.map_err(|e| fdo::Error::Failed(format!("picker task failed: {e}")))?;
++
++        Ok(choice.map(|choice| match choice {
++            pick::PickerChoice::Monitor(name) => CaptureTarget::Monitor(name),
++            pick::PickerChoice::Window(id) => CaptureTarget::Window(id),
++        }))
++    }
++
+     fn new(conn: Connection) -> Self {
+         Self {
+             dynamic_cast: std::env::var("NIRI_SCREENSHARE_DYNAMIC_CAST").is_ok_and(|v| v == "1"),
+@@ -253,6 +325,8 @@ impl ScreenCastInterface {
+                     niri_stream_path: None,
+                     // XDG ScreenCast defaults cursor_mode to Hidden.
+                     cursor_mode: 0,
++                    #[cfg(feature = "picker")]
++                    picker_types: None,
+                     target: None,
+                     node_id: 0,
+                 },
+@@ -286,8 +360,6 @@ impl ScreenCastInterface {
+                 })?;
+             let cursor_niri = portal_cursor_to_niri(options.get("cursor_mode").and_then(value_u32));
+ 
+-            #[cfg(feature = "picker")]
+-            let mut session_closed;
+             {
+                 let mut state = self.state.lock().await;
+                 let session = state.get_mut(session_handle.as_str()).ok_or_else(|| {
+@@ -309,87 +381,12 @@ impl ScreenCastInterface {
+                 }
+                 #[cfg(feature = "picker")]
+                 {
+-                    session_closed = session.closed.subscribe();
+-                }
+-            }
+-
+-            #[cfg(feature = "picker")]
+-            if std::env::var("NIRI_SCREENSHARE_NO_PICKER").is_err() {
+-                let outputs = if requested_types & 1 != 0 {
+-                    match niri_ipc::list_outputs() {
+-                        Ok(outputs) => outputs,
+-                        Err(e) => {
+-                            tracing::error!("list_outputs failed: {e}");
+-                            Vec::new()
+-                        }
++                    session.picker_types = None;
++                    if std::env::var_os("NIRI_SCREENSHARE_NO_PICKER").is_none() {
++                        session.picker_types = Some(requested_types);
++                        return Ok((0, select_sources_results(self.available_source_types())));
+                     }
+-                } else {
+-                    Vec::new()
+-                };
+-                let windows = if requested_types & 2 != 0 {
+-                    match niri_ipc::list_windows() {
+-                        Ok(windows) => windows,
+-                        Err(e) => {
+-                            tracing::error!("list_windows failed: {e}");
+-                            Vec::new()
+-                        }
+-                    }
+-                } else {
+-                    Vec::new()
+-                };
+-
+-                if outputs.is_empty() && windows.is_empty() {
+-                    tracing::warn!("SelectSources: no requested capture targets available");
+-                    return Ok((2, HashMap::new()));
+                 }
+-
+-                tracing::info!(
+-                    "picker targets: {} display(s), {} window(s)",
+-                    outputs.len(),
+-                    windows.len()
+-                );
+-
+-                let session_id = session_handle.to_string();
+-                let child_slot = self.picker.begin(&session_id);
+-                let slot_for_task = child_slot.clone();
+-                let mut picker_task = tokio::task::spawn_blocking(move || {
+-                    pick::show_picker_cancellable(&outputs, &windows, slot_for_task)
+-                });
+-                let joined = tokio::select! {
+-                    biased;
+-                    _ = request.cancelled() => {
+-                        pick::kill_slotted_picker(&child_slot);
+-                        picker_task.await
+-                    }
+-                    _ = wait_for_session_close(&mut session_closed) => {
+-                        pick::kill_slotted_picker(&child_slot);
+-                        picker_task.await
+-                    }
+-                    result = &mut picker_task => result,
+-                };
+-                self.picker.finish(&session_id, &child_slot);
+-
+-                let choice =
+-                    joined.map_err(|e| fdo::Error::Failed(format!("picker task failed: {e}")))?;
+-
+-                let mut state = self.state.lock().await;
+-                let Some(session) = state.get_mut(session_handle.as_str()) else {
+-                    // Session.Close can legitimately race with the picker.
+-                    return Ok((1, HashMap::new()));
+-                };
+-
+-                session.target = Some(match choice {
+-                    Some(pick::PickerChoice::Monitor(name)) => CaptureTarget::Monitor(name),
+-                    Some(pick::PickerChoice::Window(id)) => CaptureTarget::Window(id),
+-                    None => {
+-                        tracing::info!("SelectSources: user cancelled");
+-                        return Ok((1, HashMap::new()));
+-                    }
+-                });
+-
+-                tracing::info!(cursor = cursor_niri, target = ?session.target);
+-
+-                return Ok((0, select_sources_results(self.available_source_types())));
+             }
+ 
+             // Pickerless builds are intentionally conservative: they can auto-pick
+@@ -441,6 +438,30 @@ impl ScreenCastInterface {
+         let handler = self.session_handler(session_handle.as_str());
+         let result = async {
+             let conn = &self.conn;
++            #[cfg(feature = "picker")]
++            {
++                let pending = {
++                    let sessions = self.state.lock().await;
++                    sessions
++                        .get(session_handle.as_str())
++                        .filter(|s| s.state == CaptureState::Created)
++                        .and_then(|s| Some((s.picker_types?, s.closed.subscribe())))
++                };
++                if let Some((types, mut closed)) = pending {
++                    let Some(target) = self
++                        .pick_target(types, &session_handle, &request, &mut closed)
++                        .await?
++                    else {
++                        return Ok((1, HashMap::new()));
++                    };
++                    let mut sessions = self.state.lock().await;
++                    let Some(session) = sessions.get_mut(session_handle.as_str()) else {
++                        return Ok((1, HashMap::new()));
++                    };
++                    session.target = Some(target);
++                    session.picker_types = None;
++                }
++            }
+             let (target, cursor_mode, mut session_closed) = {
+                 let mut sessions = self.state.lock().await;
+                 let session = sessions.get_mut(session_handle.as_str()).ok_or_else(|| {

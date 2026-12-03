@@ -31,3 +31,7 @@ version pinning, the dependency security override and update steps.
 `nix build .#omp-bin` installs the [Oh My Pi release binary](https://github.com/can1357/oh-my-pi/releases)
 for x86-64 Linux hosts with the standard glibc loader, such as Astoria.
 Update the version and SHA-256 together in `pkgs/by-name/om/omp-bin/package.nix`.
+
+## niri-screenshare
+
+Build the [niri ScreenCast backend](https://github.com/pantarune/niri-screenshare) with its GTK picker deferred to the portal Start request for Tencent Meeting compatibility.
